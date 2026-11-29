@@ -3,17 +3,16 @@ using System.IO;
 using HarmonyLib;
 using UnityEngine.InputSystem;
 using BepInEx;
-using BepInEx.Configuration;
 using SuperFantasyKingdom;
 using SuperFantasyKingdom.UI;
 using UnityEngine;
 
 namespace Daybook
 {
-    [BepInPlugin("sfk.daybook", "Daybook", "0.4.4")]
+    [BepInPlugin("sfk.daybook", "Daybook", "0.4.5")]
     public sealed class DaybookPlugin : BaseUnityPlugin
     {
-        private ConfigEntry<bool> showOverlay;
+        private DisplaySettings display;
         private ResourceLedger ledger;
         private CityManager detailedCity;
         private float nextRefresh;
@@ -34,7 +33,7 @@ namespace Daybook
 
         private void Awake()
         {
-            showOverlay = Config.Bind("Display", "ShowOverlay", true, "Show resource balances and changes since dawn.");
+            display = new DisplaySettings(Config);
             ControllerLedger.Plugin = this;
             GameCheckpoints.Plugin = this;
             patches = new Harmony("sfk.daybook.checkpoints");
@@ -186,7 +185,7 @@ namespace Daybook
         {
             var player = ControllerLedger.ActivePlayer();
             var menu = PauseMenuManger.Instance;
-            return player != null && showOverlay.Value && CanBrowseHistory() &&
+            return player != null && display.AllowsLedger && CanBrowseHistory() &&
                 detailedCity != null && detailedCity == CityManager.Instance &&
                 player.actions.FindAction(ControllerLedger.Details)?.IsPressed() == true &&
                 (menu == null || (!menu.InMenu() && !menu.IsOpen()));
@@ -250,8 +249,20 @@ namespace Daybook
                 Flush();
             }
             var menu = PauseMenuManger.Instance;
-            if (!showOverlay.Value || !bound ||
+            if (!bound ||
                 (menu != null && (menu.InMenu() || menu.IsOpen())))
+            {
+                if (panel != null && panel.gameObject.activeSelf)
+                    panel.gameObject.SetActive(false);
+                return;
+            }
+
+            bool expanded = display.AllowsLedger && detailedCity != null && detailedCity == CityManager.Instance;
+            var player = ControllerLedger.ActivePlayer();
+            if (player != null)
+                expanded &= player.actions.FindAction(ControllerLedger.Details)?.IsPressed() == true;
+            bool changedView = !expanded && SelectHistory(-1);
+            if (!expanded && !display.AllowsStrip)
             {
                 if (panel != null && panel.gameObject.activeSelf)
                     panel.gameObject.SetActive(false);
@@ -264,7 +275,7 @@ namespace Daybook
                     return;
                 nextBind = Time.unscaledTime + 1;
                 var header = FindObjectOfType<UIHeader>();
-                if (header == null || (panel = DaybookPanel.Attach(header, ledger)) == null)
+                if (header == null || (panel = DaybookPanel.Attach(header)) == null)
                     return;
                 Logger.LogInfo($"Resource HUD attached: {ledger.HeaderCount} header counters, {ledger.Entries.Count} ledger rows.");
                 nextRefresh = 0;
@@ -273,22 +284,16 @@ namespace Daybook
             bool opening = !panel.gameObject.activeSelf;
             if (opening)
                 panel.gameObject.SetActive(true);
-            bool expanded = detailedCity != null && detailedCity == CityManager.Instance;
-            var player = ControllerLedger.ActivePlayer();
-            if (player != null)
-                expanded &= player.actions.FindAction(ControllerLedger.Details)?.IsPressed() == true;
             bool canBrowse = expanded && CanBrowseHistory();
-            bool changedView = false;
             var keys = Keyboard.current;
             bool showHistoryHints = canBrowse && (player != null || keys != null);
-            if (!expanded) changedView |= SelectHistory(-1);
-            else if (canBrowse && player == null && keys != null)
+            if (canBrowse && player == null && keys != null)
             {
                 if (keys.pageUpKey.wasPressedThisFrame) PageHistory(1);
                 else if (keys.pageDownKey.wasPressedThisFrame) PageHistory(-1);
             }
-            changedView |= panel.SelectRows(ledger, history);
             bool recording = tracking || history != null;
+            changedView |= panel.SelectRows(ledger, history, display.Filter, display.HighContrast, expanded, recording);
             changedView |= panel.SyncView(expanded, showHistoryHints, recording);
             if (!opening && !changedView && Time.unscaledTime < nextRefresh)
                 return;

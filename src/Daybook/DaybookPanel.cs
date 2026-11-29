@@ -10,18 +10,42 @@ namespace Daybook
 {
     public sealed class DaybookPanel : MonoBehaviour
     {
-        private static readonly Color32 Ink = new Color32(39, 29, 23, 255);
-        private static readonly Color32 Section = new Color32(69, 48, 32, 255);
-        private static readonly Color32 Rule = new Color32(117, 83, 54, 255);
-        private static readonly Color32 Stock = new Color32(237, 225, 208, 255);
-        private static readonly Color32 Quiet = new Color32(175, 157, 141, 255);
-        private static readonly Color32 Gold = new Color32(255, 224, 158, 255);
-        private static readonly Color32 Gain = new Color32(177, 244, 152, 255);
-        private static readonly Color32 Loss = new Color32(255, 178, 155, 255);
-        private static readonly Color32 NetCell = new Color32(56, 40, 28, 255);
-        private static readonly Color32 SavedBand = new Color32(71, 44, 53, 255);
-        private static readonly Color32 SavedRule = new Color32(177, 115, 124, 255);
-        private static readonly Color32 SavedTitle = new Color32(255, 219, 206, 255);
+        private sealed class Palette
+        {
+            internal Color32 Ink, Section, Rule, Stock, Quiet, Gold, Gain, Loss, NetCell, SavedBand, SavedRule, SavedTitle;
+        }
+
+        private static readonly Palette Default = new Palette
+        {
+            Ink = new Color32(39, 29, 23, 255),
+            Section = new Color32(69, 48, 32, 255),
+            Rule = new Color32(117, 83, 54, 255),
+            Stock = new Color32(237, 225, 208, 255),
+            Quiet = new Color32(175, 157, 141, 255),
+            Gold = new Color32(255, 224, 158, 255),
+            Gain = new Color32(177, 244, 152, 255),
+            Loss = new Color32(255, 178, 155, 255),
+            NetCell = new Color32(56, 40, 28, 255),
+            SavedBand = new Color32(71, 44, 53, 255),
+            SavedRule = new Color32(177, 115, 124, 255),
+            SavedTitle = new Color32(255, 219, 206, 255)
+        };
+
+        private static readonly Palette HighContrast = new Palette
+        {
+            Ink = new Color32(17, 14, 12, 255),
+            Section = new Color32(41, 29, 20, 255),
+            Rule = new Color32(216, 166, 107, 255),
+            Stock = new Color32(255, 255, 255, 255),
+            Quiet = new Color32(228, 220, 210, 255),
+            Gold = new Color32(255, 235, 164, 255),
+            Gain = new Color32(196, 255, 148, 255),
+            Loss = new Color32(255, 178, 150, 255),
+            NetCell = new Color32(35, 24, 17, 255),
+            SavedBand = new Color32(49, 24, 34, 255),
+            SavedRule = new Color32(255, 157, 177, 255),
+            SavedTitle = new Color32(255, 233, 227, 255)
+        };
 
         private sealed class Row
         {
@@ -31,6 +55,7 @@ namespace Daybook
             internal int? LastDawn, LastNow;
             internal long LastEarned, LastSpent;
             internal bool Painted, ShowGross, Partial;
+            internal bool HasDetails => !(Title is null);
         }
 
         private readonly List<Row> rows = new List<Row>();
@@ -43,6 +68,9 @@ namespace Daybook
         private float nextCharterLookup;
         private int revision = -1;
         private DayRecord selected;
+        private LedgerFilter filter;
+        private bool highContrast;
+        private Palette Colors => highContrast ? HighContrast : Default;
         private bool detailed, historyHintsVisible, noteVisible;
         private readonly LedgerTooltipLayout tooltipLayout = new LedgerTooltipLayout();
 
@@ -83,7 +111,7 @@ namespace Daybook
             internal string Action, Verb;
         }
 
-        internal static DaybookPanel Attach(UIHeader header, ResourceLedger ledger)
+        internal static DaybookPanel Attach(UIHeader header)
         {
             var resources = header.transform.Find("PanelResources");
             var amount = resources?.Find("Wood/Amount")?.GetComponent<Text>();
@@ -120,15 +148,12 @@ namespace Daybook
             surface.color = border.color;
             panel.strip = panel.Inset("Daily changes");
             panel.book = panel.Inset("Daily ledger");
-            panel.SelectRows(ledger, null);
-            panel.SetView(false, false);
             return panel;
         }
 
         private RectTransform Inset(string name)
         {
             var image = GraphicChild<Image>(frame, name);
-            image.color = Ink;
             var rect = image.rectTransform;
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
@@ -137,11 +162,21 @@ namespace Daybook
             return rect;
         }
 
-        internal bool SelectRows(ResourceLedger ledger, DayRecord history)
+        internal bool SelectRows(ResourceLedger ledger, DayRecord history, LedgerFilter nextFilter,
+            bool useHighContrast, bool expanded, bool recording)
         {
-            if (selected == history && revision == ledger.Revision) return false;
+            bool activityChanged = expanded && history == null && nextFilter.ActivityOnly && rows.Exists(row =>
+                row.HasDetails != nextFilter.Includes(row.Entry.Group, row.Entry.Balance, recording));
+            if (selected == history && revision == ledger.Revision && highContrast == useHighContrast &&
+                filter.Groups == nextFilter.Groups && filter.ActivityOnly == nextFilter.ActivityOnly &&
+                !activityChanged)
+                return false;
             selected = history;
             revision = ledger.Revision;
+            filter = nextFilter;
+            highContrast = useHighContrast;
+            strip.GetComponent<Image>().color = Colors.Ink;
+            book.GetComponent<Image>().color = Colors.Ink;
             foreach (var container in new[] { strip, book })
                 foreach (Transform child in container)
                 {
@@ -150,27 +185,39 @@ namespace Daybook
                 }
             rows.Clear();
             BuildRows(history == null ? ledger.Entries : ledger.HistoryRows(history),
-                history == null ? ledger.HeaderCount : 0);
+                history == null ? ledger.HeaderCount : 0, recording);
             SetView(detailed, historyHintsVisible);
             return true;
         }
 
-        private void BuildRows(List<LedgerEntry> entries, int headerCount)
+        private void BuildRows(List<LedgerEntry> entries, int headerCount, bool recording)
         {
-            ColumnTitle("Dawn", 0.33f, 0.46f);
-            ColumnTitle("Earned", 0.46f, 0.62f, Gain);
-            ColumnTitle("Spent", 0.62f, 0.76f, Loss);
-            ColumnTitle(selected == null ? "Now" : "Last", 0.76f, 0.88f);
-            ColumnTitle("Net", 0.88f, 1);
+            var colors = Colors;
             float y = 0;
             string group = null;
             // Discoveries and archived resources can follow their original sections.
             // GroupBy keeps the native material order at the front of the compact strip.
             var header = entries.Take(headerCount).ToList();
             entries = entries.GroupBy(entry => entry.Group).SelectMany(section => section).ToList();
-            for (int i = 0; i < entries.Count; i++)
+            foreach (var entry in entries)
             {
-                var entry = entries[i];
+                var row = new Row { Entry = entry };
+                rows.Add(row);
+                int counter = header.IndexOf(entry);
+                if (counter >= 0)
+                {
+                    float left = (float)counter / headerCount;
+                    float right = (float)(counter + 1) / headerCount;
+                    if (counter > 0)
+                        row.CompactDivider = Band(strip, "Material divider", left, left, 4, 18, colors.Rule, 0, -1)
+                            .rectTransform;
+                    row.Compact = Label(strip, "Net " + entry.Type, 26, TextAnchor.MiddleCenter);
+                    Place(row.Compact.rectTransform, left, right, 0, 26);
+                    if (nativeCounters != null && counter < nativeCounters.Length && nativeCounters[counter] != null)
+                        row.NativeCounter = nativeCounters[counter].transform as RectTransform;
+                }
+
+                if (!filter.Includes(entry.Group, entry.Balance, recording)) continue;
                 if (entry.Group != group)
                 {
                     group = entry.Group;
@@ -183,55 +230,55 @@ namespace Daybook
                         _ => group
                     };
                     var band = GraphicChild<Image>(book, "Section");
-                    band.color = Section;
+                    band.color = colors.Section;
                     Place(band.rectTransform, 0, 1, y, 26);
                     band.transform.SetAsFirstSibling();
                     var heading = Label(book, titleText, 24, TextAnchor.MiddleLeft);
                     Place(heading.rectTransform, 0, 0.33f, y, 26, 5, 2);
-                    heading.color = Gold;
+                    heading.color = colors.Gold;
                     y += 26;
                 }
 
-                var row = new Row { Entry = entry };
-                int counter = header.IndexOf(entry);
-                if (counter >= 0)
-                {
-                    float left = (float)counter / headerCount;
-                    float right = (float)(counter + 1) / headerCount;
-                    if (counter > 0)
-                        row.CompactDivider = Band(strip, "Material divider", left, left, 4, 18, Rule, 0, -1)
-                            .rectTransform;
-                    row.Compact = Label(strip, "Net " + entry.Type, 26, TextAnchor.MiddleCenter);
-                    Place(row.Compact.rectTransform, left, right, 0, 26);
-                    if (nativeCounters != null && counter < nativeCounters.Length && nativeCounters[counter] != null)
-                        row.NativeCounter = nativeCounters[counter].transform as RectTransform;
-                }
-
-                Band(book, "Net cell", 0.88f, 1, y, 24, NetCell);
+                Band(book, "Net cell", 0.88f, 1, y, 24, colors.NetCell);
                 var icon = GraphicChild<Image>(book, entry.Type + " icon");
                 icon.sprite = entry.Icon;
                 icon.enabled = icon.sprite != null;
                 icon.preserveAspect = true;
                 Place(icon.rectTransform, 0, 0, y, 24, 3, -27);
                 row.Title = Label(book, entry.Label, 23, TextAnchor.MiddleLeft);
+                if (highContrast) row.Title.color = colors.Stock;
                 Place(row.Title.rectTransform, 0, 0.33f, y, 24, 30, 2);
                 row.Dawn = Number("Dawn", 0.33f, 0.46f, y);
-                row.Dawn.color = Stock;
+                row.Dawn.color = colors.Stock;
                 row.Earned = Number("Earned", 0.46f, 0.62f, y);
                 row.Spent = Number("Spent", 0.62f, 0.76f, y);
                 row.Now = Number("Now", 0.76f, 0.88f, y);
-                row.Now.color = Stock;
+                row.Now.color = colors.Stock;
                 row.Net = Number("Net", 0.88f, 1, y);
-                rows.Add(row);
                 y += 24;
             }
-            Band(book, "Selected day", 0, 1, y, 26, selected == null ? Section : SavedBand);
-            Band(book, "Selected day rule", 0, 1, y, 2, selected == null ? Rule : SavedRule);
+            if (y == 0)
+            {
+                var empty = Label(book, "No resources match the ledger filters.", 22, TextAnchor.MiddleCenter);
+                empty.color = colors.Stock;
+                Place(empty.rectTransform, 0, 1, 0, 32, 5, 5);
+                y = 32;
+            }
+            else
+            {
+                ColumnTitle("Dawn", 0.33f, 0.46f);
+                ColumnTitle("Earned", 0.46f, 0.62f, colors.Gain);
+                ColumnTitle("Spent", 0.62f, 0.76f, colors.Loss);
+                ColumnTitle(selected == null ? "Now" : "Last", 0.76f, 0.88f);
+                ColumnTitle("Net", 0.88f, 1);
+            }
+            Band(book, "Selected day", 0, 1, y, 26, selected == null ? colors.Section : colors.SavedBand);
+            Band(book, "Selected day rule", 0, 1, y, 2, selected == null ? colors.Rule : colors.SavedRule);
             historyCaption = Label(book, "", 23, TextAnchor.MiddleCenter);
-            historyCaption.color = selected == null ? Gold : SavedTitle;
+            historyCaption.color = selected == null ? colors.Gold : colors.SavedTitle;
             Place(historyCaption.rectTransform, 0, 1, y, 26);
             coverageNote = Label(book, "* Counts start at first observation and exclude gaps.", 20, TextAnchor.MiddleCenter);
-            coverageNote.color = Gold;
+            coverageNote.color = colors.Gold;
             bookHeight = y + 36;
             older = MakeHint(book, ControllerLedger.Older, "Older", 0, 0.5f, y + 26);
             newer = MakeHint(book, ControllerLedger.Newer, "Newer", 0.5f, 1, y + 26);
@@ -245,11 +292,12 @@ namespace Daybook
             Place(root, left, right, top, 26);
             var icon = GraphicChild<Image>(root, "Button");
             icon.preserveAspect = true;
-            var keycap = Band(root, "Keycap", 0, 0, 3, 20, Section, 0, -52);
+            var keycap = Band(root, "Keycap", 0, 0, 3, 20, Colors.Section, 0, -52);
             var key = Label(keycap.rectTransform, "", 19, TextAnchor.MiddleCenter);
-            key.color = Gold;
+            key.color = Colors.Gold;
             Place(key.rectTransform, 0, 1, 0, 20, 2, 2);
             var label = Label(root, verb, 21, TextAnchor.MiddleLeft);
+            if (highContrast) label.color = Colors.Stock;
             return new ButtonHint { Root = root, Icon = icon, Keycap = keycap, Key = key,
                 Label = label, Action = action, Verb = verb };
         }
@@ -296,7 +344,7 @@ namespace Daybook
         {
             var label = Label(book, title, 23, TextAnchor.MiddleRight);
             Place(label.rectTransform, left, right, 0, 26, 1, 5);
-            label.color = accent ?? Gold;
+            label.color = accent ?? Colors.Gold;
         }
 
         private void AlignCompactValues()
@@ -333,7 +381,7 @@ namespace Daybook
 
         internal bool SyncView(bool expanded, bool showHistoryHints, bool recording)
         {
-            bool showNote = expanded && recording && rows.Exists(row => row.Entry.Balance.IsPartial);
+            bool showNote = expanded && recording && rows.Exists(row => row.HasDetails && row.Entry.Balance.IsPartial);
             bool changed = expanded != detailed || historyHintsVisible != showHistoryHints || showNote != noteVisible;
             noteVisible = showNote;
             if (changed)
@@ -386,15 +434,18 @@ namespace Daybook
         internal void Refresh(string caption, bool recording)
         {
             historyCaption.text = caption;
+            var colors = Colors;
             foreach (var row in rows)
             {
+                bool hasDetails = row.HasDetails;
+                if (!hasDetails && row.Compact is null) continue;
                 var entry = row.Entry.Balance;
                 bool showGross = recording && entry.HasSample;
                 bool partial = showGross && entry.IsPartial;
                 if (row.Painted && row.ShowGross == showGross && row.Partial == partial && row.LastDawn == entry.Dawn && row.LastNow == entry.Now &&
                     row.LastEarned == entry.Earned && row.LastSpent == entry.Spent)
                     continue;
-                if (!row.Painted || row.Partial != partial)
+                if (hasDetails && (!row.Painted || row.Partial != partial))
                     row.Title.text = partial ? row.Entry.Label + "*" : row.Entry.Label;
                 row.Painted = true;
                 row.ShowGross = showGross;
@@ -403,18 +454,21 @@ namespace Daybook
                 row.LastNow = entry.Now;
                 row.LastEarned = entry.Earned;
                 row.LastSpent = entry.Spent;
-                row.Earned.text = showGross ? entry.Earned.ToString() : "\u2013";
-                row.Spent.text = showGross ? entry.Spent.ToString() : "\u2013";
                 long? net = (long?)entry.Now - entry.Dawn;
                 string delta = net?.ToString("+0;-0;0") ?? "–";
-                Color32 color = net > 0 ? Gain : net < 0 ? Loss : Quiet;
-                row.Earned.color = showGross && entry.Earned > 0 ? Gain : Quiet;
-                row.Spent.color = showGross && entry.Spent > 0 ? Loss : Quiet;
-                row.Dawn.text = entry.Dawn?.ToString() ?? "–";
-                row.Now.text = entry.Now?.ToString() ?? "–";
-                row.Net.text = delta;
-                row.Net.color = color;
-                if (row.Compact != null)
+                Color32 color = net > 0 ? colors.Gain : net < 0 ? colors.Loss : colors.Quiet;
+                if (hasDetails)
+                {
+                    row.Earned.text = showGross ? entry.Earned.ToString() : "\u2013";
+                    row.Spent.text = showGross ? entry.Spent.ToString() : "\u2013";
+                    row.Earned.color = showGross && entry.Earned > 0 ? colors.Gain : colors.Quiet;
+                    row.Spent.color = showGross && entry.Spent > 0 ? colors.Loss : colors.Quiet;
+                    row.Dawn.text = entry.Dawn?.ToString() ?? "–";
+                    row.Now.text = entry.Now?.ToString() ?? "–";
+                    row.Net.text = delta;
+                    row.Net.color = color;
+                }
+                if (!(row.Compact is null))
                 {
                     row.Compact.text = delta;
                     row.Compact.color = color;

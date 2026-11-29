@@ -1,3 +1,9 @@
+## 0.4.5
+
+- Choose which Daybook HUD views to show and optionally use higher-contrast colors.
+- Filter the ledger by resource group or by the selected day's activity. All resources continue to be recorded.
+- Keep respecting `ShowOverlay = false` in existing profiles.
+
 ## 0.4.4
 
 - Restore the saved day's resource totals when continuing from a primary or backup checkpoint in Super Fantasy Kingdom 0.8.070.

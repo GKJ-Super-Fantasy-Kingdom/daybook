@@ -181,6 +181,88 @@ internal static class StockChecks
         return text;
     }
 
+    private static void CheckDisplaySettings(Assembly daybook)
+    {
+        var settingsType = daybook.GetType("Daybook.DisplaySettings", true);
+        var modeType = daybook.GetType("Daybook.HudMode", true);
+        var filterProperty = AccessTools.Property(settingsType, "Filter");
+        var includes = AccessTools.Method(filterProperty.PropertyType, "Includes");
+        var readStrip = AccessTools.Property(settingsType, "AllowsStrip");
+        var readLedger = AccessTools.Property(settingsType, "AllowsLedger");
+        var readContrast = AccessTools.Property(settingsType, "HighContrast");
+        var config = new ConfigFile(Path.GetFullPath("daybook-defaults.cfg"), false) { SaveOnConfigSet = false };
+        var defaults = Activator.CreateInstance(settingsType, BindingFlags.Instance | BindingFlags.NonPublic,
+            null, new object[] { config }, null);
+        var quiet = Activator.CreateInstance(balance, true);
+        AccessTools.Field(balance, "Dawn").SetValue(quiet, 5);
+        AccessTools.Field(balance, "Now").SetValue(quiet, 5);
+        var groups = new[] { "Materials", "Food and supplies", "Currency", "Progression" };
+        var keys = new[] { "Materials", "FoodAndSupplies", "Currency", "Progression" };
+        var filter = filterProperty.GetValue(defaults, null);
+        for (int i = 0; i < groups.Length; i++)
+        {
+            if (!(bool)includes.Invoke(filter, new[] { groups[i], quiet, true }))
+                throw new Exception("Default groups must display quiet rows: " + groups[i]);
+            var toggle = config.Bind("Resource Groups", keys[i], true);
+            toggle.Value = false;
+            var filtered = filterProperty.GetValue(defaults, null);
+            for (int j = 0; j < groups.Length; j++)
+                if ((bool)includes.Invoke(filtered, new[] { groups[j], quiet, true }) != (j != i))
+                    throw new Exception("Turning off one group must hide only that group: " + groups[i]);
+            toggle.Value = true;
+        }
+        if ((bool)readContrast.GetValue(defaults, null)) throw new Exception("High contrast must be opt-in");
+        config.Bind("Display", "HighContrast", false).Value = true;
+        if (!(bool)readContrast.GetValue(defaults, null)) throw new Exception("High contrast toggle");
+
+        string legacyPath = Path.GetFullPath("daybook-upgrade.cfg");
+        File.WriteAllText(legacyPath, "[Display]\nShowOverlay = false\n");
+        var upgrade = new ConfigFile(legacyPath, false) { SaveOnConfigSet = false };
+        var upgraded = Activator.CreateInstance(settingsType, BindingFlags.Instance | BindingFlags.NonPublic,
+            null, new object[] { upgrade }, null);
+        var mode = upgrade.Single(entry => entry.Key.Section == "Display" && entry.Key.Key == "HudMode").Value;
+        if (!mode.BoxedValue.Equals(Enum.Parse(modeType, "Both"))) throw new Exception("Default HUD mode must be Both");
+        foreach (string name in Enum.GetNames(modeType))
+        {
+            mode.BoxedValue = Enum.Parse(modeType, name);
+            if ((bool)readStrip.GetValue(upgraded, null) || (bool)readLedger.GetValue(upgraded, null))
+                throw new Exception("Legacy ShowOverlay=false must hide all modes, including " + name);
+        }
+        upgrade.Bind("Display", "ShowOverlay", true).Value = true;
+        foreach (string name in Enum.GetNames(modeType))
+        {
+            mode.BoxedValue = Enum.Parse(modeType, name);
+            bool strip = (bool)readStrip.GetValue(upgraded, null);
+            bool ledger = (bool)readLedger.GetValue(upgraded, null);
+            if (strip != (name == "Both" || name == "StripOnly") || ledger != (name == "Both" || name == "LedgerOnly"))
+                throw new Exception("Incorrect HUD flags for " + name);
+        }
+        Console.WriteLine("PASS display defaults, all four HUD modes, independent group toggles and legacy hidden config");
+
+        config.Bind("Display", "ActivityOnly", false).Value = true;
+        filter = filterProperty.GetValue(defaults, null);
+        var sameNet = Activator.CreateInstance(balance, true);
+        AccessTools.Field(balance, "Dawn").SetValue(sameNet, 5);
+        AccessTools.Field(balance, "Now").SetValue(sameNet, 5);
+        AccessTools.Field(balance, "Earned").SetValue(sameNet, 4L);
+        AccessTools.Field(balance, "Spent").SetValue(sameNet, 4L);
+        AccessTools.Field(balance, "Now").SetValue(quiet, 7);
+        if (!(bool)includes.Invoke(filter, new[] { "Materials", sameNet, true }) ||
+            (bool)includes.Invoke(filter, new[] { "Materials", sameNet, false }) ||
+            !(bool)includes.Invoke(filter, new[] { "Archived stock", quiet, true }))
+            throw new Exception("Activity must include zero-net trades and legacy net movement, and wait for dawn");
+        AccessTools.Field(balance, "Now").SetValue(quiet, 5);
+        if ((bool)includes.Invoke(filter, new[] { "Currency", quiet, true }))
+            throw new Exception("Activity-only filter must exclude unchanged resources");
+        config.Bind("Resource Groups", "Materials", true).Value = false;
+        filter = filterProperty.GetValue(defaults, null);
+        if ((bool)includes.Invoke(filter, new[] { "Materials", sameNet, true }) ||
+            (long)AccessTools.Field(balance, "Earned").GetValue(sameNet) != 4L ||
+            (long)AccessTools.Field(balance, "Spent").GetValue(sameNet) != 4L)
+            throw new Exception("Filtering a category must leave its recorded totals intact");
+        Console.WriteLine("PASS activity-only filter across zero net, quiet, waiting-for-dawn and archived balance cases");
+    }
+
     private static void CheckPartialHud(Assembly daybook)
     {
         var panelType = daybook.GetType("Daybook.DaybookPanel", true);
@@ -198,6 +280,10 @@ internal static class StockChecks
         var rowsField = AccessTools.Field(panelType, "rows");
         var panelRows = (IList)Activator.CreateInstance(rowsField.FieldType);
         panelRows.Add(row);
+        var compactOnlyRow = Activator.CreateInstance(row.GetType(), true);
+        AccessTools.Field(row.GetType(), "Entry").SetValue(compactOnlyRow, entry);
+        panelRows.Add(compactOnlyRow);
+        var compact = AttachText(compactOnlyRow, "Compact");
         rowsField.SetValue(panel, panelRows);
         var earned = AttachText(row, "Earned");
         var spent = AttachText(row, "Spent");
@@ -221,12 +307,25 @@ internal static class StockChecks
         if (earned.text != "\u2013" || spent.text != "\u2013") throw new Exception("Pre-dawn counters");
         AccessTools.Field(balance, "Now").SetValue(b, 1);
         refresh.Invoke(panel, new object[] { "Live Day 4", true });
-        if (net.text != "-2" || net.color != spent.color || net.color == earned.color)
+        if (net.text != "-2" || net.color != spent.color || net.color == earned.color ||
+            compact.text != net.text || compact.color != net.color)
             throw new Exception("Loss must retain its sign and match the spending color");
         AccessTools.Field(balance, "Now").SetValue(b, 3);
         refresh.Invoke(panel, new object[] { "Live Day 4", true });
         if (net.text != "0" || net.color == spent.color || net.color == earned.color)
             throw new Exception("Unchanged stock must use a distinct neutral color");
+        var defaultQuiet = net.color;
+        AccessTools.Field(panelType, "highContrast").SetValue(panel, true);
+        AccessTools.Field(row.GetType(), "Painted").SetValue(row, false);
+        AccessTools.Field(row.GetType(), "Painted").SetValue(compactOnlyRow, false);
+        refresh.Invoke(panel, new object[] { "Live Day 4", true });
+        if (net.text != "0" || net.color == defaultQuiet || net.color != compact.color)
+            throw new Exception("High contrast must recolor both views and preserve their values");
+        AccessTools.Field(balance, "Now").SetValue(b, 1);
+        refresh.Invoke(panel, new object[] { "Live Day 4", true });
+        if (net.text != "-2" || net.color != spent.color || net.color == earned.color || compact.text != "-2")
+            throw new Exception("High contrast must preserve signs and distinguish gains from spending");
+        Console.WriteLine("PASS high-contrast totals and compact values for filtered ledger rows");
         Console.WriteLine("PASS signed and neutral changes in the ledger");
         Console.WriteLine("PASS partial, complete, archived and pre-dawn HUD text");
     }
@@ -249,6 +348,12 @@ internal static class StockChecks
             AccessTools.Method(hooks, "Install").Invoke(null, new object[] { patches });
             signal.GetAddMethod(true).Invoke(null, new object[] { sample });
             ResourceManager.OnResourceAmountChanged += sample;
+            var folder = Path.GetDirectoryName(daybook.Location);
+            AccessTools.Method(typeof(BepInEx.Paths), "SetExecutablePath").Invoke(null, new object[] {
+                Path.Combine(folder, "fixture.exe"), folder, Path.GetDirectoryName(typeof(ResourceManager).Assembly.Location),
+                new string[0]
+            });
+            CheckDisplaySettings(daybook);
             CheckPartialHud(daybook);
             DirectWrites();
             Reward(5);
@@ -256,11 +361,6 @@ internal static class StockChecks
             {
                 var cheat = Assembly.LoadFrom(args[1]);
                 var type = cheat.GetType("CheatMenu.Cheats.CoinMultiplier", true);
-                var folder = Path.GetDirectoryName(daybook.Location);
-                AccessTools.Method(typeof(BepInEx.Paths), "SetExecutablePath").Invoke(null, new object[] {
-                    Path.Combine(folder, "fixture.exe"), folder, Path.GetDirectoryName(typeof(ResourceManager).Assembly.Location),
-                    new string[0]
-                });
                 var config = new ConfigFile(Path.Combine(folder, "test.cfg"), false);
                 AccessTools.Method(type, "Bind").Invoke(null, new object[] { config });
                 ((ConfigEntry<float>)AccessTools.Field(type, "Multiplier").GetValue(null)).Value = 3;

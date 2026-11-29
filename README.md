@@ -8,7 +8,7 @@ Get the released mod from [Thunderstore](https://thunderstore.io/c/super-fantasy
 
 1. Choose **Install with App** and select your Super Fantasy Kingdom profile in Thunderstore Mod Manager or r2modman.
 2. Install Daybook with its listed dependencies, [BepInExPack](https://thunderstore.io/c/super-fantasy-kingdom/p/BepInEx/BepInExPack/) and [HideManagerGameObject_Config](https://thunderstore.io/c/super-fantasy-kingdom/p/BepInEx/HideManagerGameObject_Config/).
-3. Choose **Start modded** and enter your kingdom. To keep recording with the HUD hidden, set `ShowOverlay = false` in your profile's `BepInEx/config/sfk.daybook.cfg`.
+3. Choose **Start modded** and enter your kingdom.
 
 ## Features
 
@@ -21,7 +21,21 @@ Get the released mod from [Thunderstore](https://thunderstore.io/c/super-fantasy
 1. After the first dawn Daybook observes, look beneath each material icon for its net change since dawn.
 2. Hold **Alt** on keyboard, **RT** on Xbox, or **R2** on PlayStation to open the ledger. Read across a row to compare **Dawn**, **Earned**, **Spent**, **Now**, and **Net**. On a saved day, **Last** shows the stock at the last observation for that record. An asterisk marks a resource observed for only part of the day.
 3. Keep holding the detail key or trigger. Press **Page Up** (keyboard), **LB** (Xbox), or **L1** (PlayStation) for an older record. Press **Page Down**, **RB**, or **R1** to move toward today. The footer shows which directions are available and follows your controller bindings.
-4. Release **Alt**, **RT**, or **R2** to return directly to the live strip. Today's totals keep updating while you browse.
+4. Release **Alt**, **RT**, or **R2** to close the ledger. The live strip returns when enabled. Today's totals keep updating while you browse.
+
+### Display Settings
+
+After launching Daybook once, edit `BepInEx/config/sfk.daybook.cfg` in your mod manager profile.
+
+| Section | Setting | Default | What it controls |
+| --- | --- | --- | --- |
+| `Display` | `HudMode` | `Both` | Show the strip and on-demand ledger (`Both`), just the on-demand ledger (`LedgerOnly`), just the strip (`StripOnly`), or neither (`Hidden`). |
+| `Display` | `ActivityOnly` | `false` | Limit the ledger to resources with gains, spending, or a recorded stock change on the displayed day. Resources with equal gains and spending still appear. |
+| `Display` | `HighContrast` | `false` | Use darker backgrounds and brighter text and accents in both HUD views. |
+| `Resource Groups` | `Materials`, `FoodAndSupplies`, `Currency`, `Progression` | `true` each | Show or hide each group in the ledger. Extra and archived stock can still appear in their own groups. |
+| `Display` | `ShowOverlay` | `true` | The original switch. `false` hides both views regardless of `HudMode`. |
+
+Daybook keeps recording while the HUD is hidden. Ledger filters affect the live and saved pages on screen. The compact strip still shows the game's main materials, and the journal keeps all tracked rows.
 
 ### Back Up a Journal
 
@@ -39,6 +53,8 @@ Continue uses the exact checkpoint selected by the game, including a backup when
 - If a mod silently adds and removes stock between observations, the **Earned** and **Spent** columns can miss those changes.
 
 ## Screenshots
+
+These 0.4.4 captures show the default ledger layout, which 0.4.5 keeps.
 
 ![Human saved ledger at 1× with Xbox LB and RB prompts](docs/screenshots/current/human-ledger-1x.png)
 
