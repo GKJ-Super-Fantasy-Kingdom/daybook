@@ -1,3 +1,10 @@
+# Changelog
+
+## 0.4.6 - 2026-12-01
+
+- Verify compatibility with Super Fantasy Kingdom 0.8.071.
+- Ask players to report an issue only if they encounter a problem while using the mod on an unverified build.
+
 ## 0.4.5
 
 - Choose which Daybook HUD views to show and optionally use higher-contrast colors.

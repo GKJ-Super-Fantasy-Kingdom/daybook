@@ -45,6 +45,8 @@ Continue uses the exact checkpoint selected by the game, including a backup when
 
 ## Compatibility
 
+This release was checked in the combined Human and Undead lineup on Super Fantasy Kingdom **0.8.071** (Steam build 27039786).
+
 - The ledger follows both Human and Undead resource bars at UI scales 1× and 1.5×.
 - Save and Continue were checked on Windows game build 0.8.070 with 17 GKJ mods and five community mods enabled. Human restored a primary checkpoint and Undead restored a backup checkpoint. Both kept one history page with the saved totals after a later unsaved spend.
 - On Windows game build 0.8.068, the strip and ledger cleared the [Pin a Build Cost](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/PinABuildCost/) upgrade, [Kingdom Charters](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/KingdomCharters/) debt badge, and [Visitor Calendar](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/VisitorCalendar/) prompt at both scales with [Production Bottlenecks](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/ProductionBottlenecks/) enabled.

@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Daybook
 {
-    [BepInPlugin("sfk.daybook", "Daybook", "0.4.5")]
+    [BepInPlugin("sfk.daybook", "Daybook", "0.4.6")]
     public sealed class DaybookPlugin : BaseUnityPlugin
     {
         private DisplaySettings display;
@@ -33,6 +33,15 @@ namespace Daybook
 
         private void Awake()
         {
+            const string testedGameVersion = "0.8.071";
+            var runningGameVersion = UnityEngine.Application.version;
+            if (!System.Version.TryParse(runningGameVersion, out var gameVersion) ||
+                gameVersion > new System.Version(testedGameVersion))
+            {
+                Logger.LogWarning($"Super Fantasy Kingdom {runningGameVersion} is untested for this mod. " +
+                    $"Last tested on {testedGameVersion}. If you encounter an issue while playing with this mod, report it at https://github.com/GKJ-Super-Fantasy-Kingdom/daybook/issues");
+            }
+
             display = new DisplaySettings(Config);
             ControllerLedger.Plugin = this;
             GameCheckpoints.Plugin = this;

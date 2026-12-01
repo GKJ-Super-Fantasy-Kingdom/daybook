@@ -40,6 +40,8 @@ These 0.4.4 captures show the default ledger layout, which 0.4.5 keeps.
 
 ## Compatibility
 
+Runs on Super Fantasy Kingdom **0.8.071**.
+
 - Daybook 0.4.5 passed offline checks against Super Fantasy Kingdom **0.8.069** and **0.8.070**. The ledger follows Human and Undead resources at 1× and 1.5× UI scale.
 - Earlier gameplay checks covered HUD placement alongside [Pin a Build Cost](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/PinABuildCost/), [Production Bottlenecks](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/ProductionBottlenecks/), [Kingdom Charters](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/KingdomCharters/), and [Visitor Calendar](https://thunderstore.io/c/super-fantasy-kingdom/p/GKJ/VisitorCalendar/).
 - With [Tavern Food Priorities](https://thunderstore.io/c/super-fantasy-kingdom/p/ownlyme/TavernFoodPriorities/), the food rows track your kingdom’s stock. Meals taken from the tavern’s separate stores are outside those totals.
